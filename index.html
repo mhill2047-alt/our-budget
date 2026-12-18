@@ -496,7 +496,7 @@ function vSettings(){
   <div class="grid">
   <div class="card"><h3>The two of you</h3><form data-form="people"><div class="row"><div><label for="pa">Name 1</label><input id="pa" value="${esc(c.people.a)}"></div><div><label for="pb">Name 2</label><input id="pb" value="${esc(c.people.b)}"></div></div><div class="row"><button>Save names</button></div></form>
   <p class="mut">Signed in as <b>${me?esc(person(me)):''}</b> (${esc(Cloud.email()||'')}). <button class="link" data-act="switch">Sign out</button></p>
-  <p class="mut">${Cloud.hasPasskey()?'Face ID is on for this phone.':`<button class="link" data-act="passkey">Turn on Face ID for this phone</button>`}</p></div>
+  <form data-form="pw"><div class="row"><div><label for="npw">New password for ${me?esc(person(me)):'you'}</label><input id="npw" type="password" autocomplete="new-password" minlength="8" required></div><button class="sm">Change password</button></div></form></div>
   <div class="card"><h3>Home equity loan</h3><form data-form="loan">
     <div class="row"><div><label for="lbal">Current balance</label><input id="lbal" inputmode="decimal" value="${esc(L.balance||'')}"></div><div><label for="lst">Starting balance (for progress)</label><input id="lst" inputmode="decimal" value="${esc(L.start||'')}"></div></div>
     <div class="row"><div><label for="lrt">Interest rate %</label><input id="lrt" inputmode="decimal" value="${esc(L.rate||'')}"></div><div><label for="lpm">Monthly payment</label><input id="lpm" inputmode="decimal" value="${esc(L.payment||'')}"></div><div><label for="lkd">Rate type</label><select id="lkd"><option value="fixed"${L.kind!=='variable'?' selected':''}>Fixed</option><option value="variable"${L.kind==='variable'?' selected':''}>Variable (HELOC)</option></select></div></div>
@@ -639,6 +639,7 @@ document.addEventListener('submit',async e=>{
     done=id?await upd('income/'+id,d):await put('income/'+uid('i'),d);
     const key=comp(d.match);if(done&&key.length>=3&&!S.rules.some(r=>r.key===key&&r.type==='income')){const rule={match:d.match,key,type:'income',cat:'income',online:false};await put('rules/r_'+key.slice(0,60),rule);await applyRuleEverywhere({...rule,id:'r_'+key.slice(0,60)})}
     if(done)toast('Income saved.')}
+  else if(k==='pw'){const m=await Cloud.setPassword(v('npw'));toast(m||'Password changed.');done=!m}
   else if(k==='rw'){const s=id||'new',d={name:v('rn_'+s).trim(),cost:parseInt(v('rc_'+s))||0};if(!d.name)return;done=id?await upd('rewards/'+id,d):await put('rewards/'+uid('w'),d);if(done)toast('Reward saved.')}
   else if(k==='rule'){const m=v('rm_new').trim(),key=comp(m);if(key.length<3)return toast('Enter at least 3 letters.');const type=v('rt_new');
     const rule={match:m,key,type,cat:type==='income'?'income':v('rk_new'),online:chk('ro_new')};done=await put('rules/r_'+key.slice(0,60),rule);

@@ -1,4 +1,4 @@
-/* Our Budget: sign-in (email link + Face ID passkeys) and the shared data connection (Supabase). */
+/* Our Budget: sign-in (email + password, stays signed in on each device) and the shared data connection (Supabase). */
 (function(){
 'use strict';
 const C=window.OUR_BUDGET_CONFIG||{};
@@ -22,18 +22,17 @@ function screenLock(msg){
   gate.querySelector('#g-pk').onclick=unlockPasskey;
   gate.querySelector('#g-email').onclick=()=>screenEmail();
 }
-function screenEmail(msg){
-  show(`<h2>Sign in</h2><p class="mut">We’ll email you a sign-in link. Only the two of you can sign in.</p>
-  <form id="g-f"><label for="g-e">Your email</label><input id="g-e" type="email" autocomplete="username webauthn" required value="${esc(LS.get('ob-email')||'')}">
-  <button>Email me a sign-in link</button></form>${msg?`<p class="err">${esc(msg)}</p>`:''}
-  ${pkOK?'<button class="alt" id="g-back">Unlock with Face ID</button>':''}`);
+function screenEmail(msg,em0){
+  show(`<h2>Sign in</h2><p class="mut">Only the two of you can sign in. Your phone stays signed in after this.</p>
+  <form id="g-f"><label for="g-e">Email</label><input id="g-e" type="email" name="email" autocomplete="username" required value="${esc(em0||LS.get('ob-email')||'')}">
+  <label for="g-p" style="margin-top:10px">Password</label><input id="g-p" type="password" name="password" autocomplete="current-password" required>
+  <button>Sign in</button></form>${msg?`<p class="err">${esc(msg)}</p>`:''}`);
   gate.querySelector('#g-f').onsubmit=async e=>{e.preventDefault();
-    const em=gate.querySelector('#g-e').value.trim().toLowerCase();if(!em)return;
-    const b=gate.querySelector('#g-f button');b.disabled=true;b.textContent='Sending…';
-    const {error}=await client.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});
-    if(error){const m=/signup|not allowed|not found/i.test(error.message)?'That email isn’t set up for Our Budget.':/rate|seconds/i.test(error.message)?'Please wait a minute before asking for another code.':'Couldn’t send the code. Check your internet connection and try again.';return screenEmail(m)}
-    LS.set('ob-email',em);screenCode(em)};
-  const bk=gate.querySelector('#g-back');if(bk)bk.onclick=()=>{screenLock();unlockPasskey()};
+    const em=gate.querySelector('#g-e').value.trim().toLowerCase(),pw=gate.querySelector('#g-p').value;if(!em||!pw)return;
+    const b=gate.querySelector('#g-f button');b.disabled=true;b.textContent='Signing in…';
+    const {error}=await client.auth.signInWithPassword({email:em,password:pw});
+    if(error)return screenEmail(/invalid|credentials/i.test(error.message)?'That email or password isn’t right.':/rate|many/i.test(error.message)?'Too many tries. Wait a minute and try again.':'Couldn’t sign in. Check your internet connection and try again.',em);
+    LS.set('ob-email',em);afterSignIn(false)};
 }
 function screenCode(em,msg){
   show(`<h2>Check your email</h2><p class="mut">We sent a sign-in link to <b>${esc(em)}</b>. Tap <b>Sign in</b> in that email on this phone. It can take a minute to arrive; check Spam too.</p>
@@ -75,7 +74,6 @@ async function afterSignIn(fresh){
   if(error){status('');return screenEmail('Couldn’t check your account. Try again.')}
   if(!data){await client.auth.signOut({scope:'local'});return screenEmail('That email isn’t set up for Our Budget.')}
   person=data.person;
-  if(fresh&&!LS.get('ob-pk')&&!LS.get('ob-pk-later')&&await canPasskey())return screenOfferPasskey();
   finish();
 }
 function finish(){hideGate();if(started)return;started=true;readyCbs.forEach(f=>f())}
@@ -83,7 +81,6 @@ async function signOut(){try{await client.auth.signOut({scope:'local'})}catch{}l
 
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){hiddenAt=Date.now();return}
-  if(started&&hiddenAt&&Date.now()-hiddenAt>LOCK_AFTER_MIN*60e3)return signOut();
   if(started&&dbObj)dbObj._refresh();
 });
 
@@ -139,6 +136,7 @@ window.Cloud={
   db:async()=>dbObj||(dbObj=await makeDb()),
   person:()=>person,email:()=>email,
   hasPasskey:()=>!!LS.get('ob-pk'),
+  setPassword:async pw=>{const {error}=await client.auth.updateUser({password:pw});return error?(/weak|short|least/i.test(error.message)?'Use at least 8 characters.':/same|different/i.test(error.message)?'That’s already your password.':'Couldn’t change it. Try again.'):''},
   addPasskey:async()=>{const ok=await addPasskey();status(ok?'Face ID is on for this phone.':'Face ID wasn’t turned on.');return ok},
   signOut
 };
@@ -146,13 +144,13 @@ let pkOK=false;
 async function start(){
   pkOK=await canPasskey();
   if(!C.url||!C.anonKey||!window.supabase){show('<h2>Almost ready</h2><p>The app isn’t connected to its database yet. Add the project URL and key to config.js.</p>');return}
-  client=window.supabase.createClient(C.url,C.anonKey,{auth:{storage:window.sessionStorage,storageKey:'ob-auth',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
+  client=window.supabase.createClient(C.url,C.anonKey,{auth:{storage:window.localStorage,storageKey:'ob-auth-v2',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
   const fromLink=/access_token=|error_description=/.test(location.hash);
   const {data:{session}}=await client.auth.getSession();
   if(fromLink){const err=new URLSearchParams(location.hash.slice(1)).get('error_description');history.replaceState(null,'',location.pathname);
     if(!session)return screenEmail(err&&/expired|invalid/i.test(err)?'That sign-in link has expired. Ask for a new one.':'That sign-in link didn’t work. Ask for a new one.')}
   if(session)return afterSignIn(fromLink);
-  (LS.get('ob-pk')||pkOK)?screenLock():screenEmail();
+  screenEmail();
 }
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 start();
