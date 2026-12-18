@@ -57,6 +57,7 @@ form{margin:0}
 .stat b{display:block;font-size:30px;line-height:1.1;font-weight:800}
 .stat span{font-size:13px;color:var(--mut)}
 .stat.hl{background:var(--y);color:#101418}.stat.hl span{color:#3d3a2a}
+.big{font-size:32px;font-weight:800;margin:2px 0 0;line-height:1.15}.card.hl{background:var(--y);color:#101418}.card.hl .mut{color:#3d3a2a}.card table td.n,.card table th.n{text-align:right;white-space:nowrap}.card h3{margin-top:0}
 .bar{height:10px;background:var(--line);border-radius:5px;position:relative;margin:6px 0 2px}
 .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ink);border-radius:5px;max-width:100%}
 .bar i.over{background:var(--bad)}
@@ -373,8 +374,21 @@ function vToday(){
 const sampleNote=()=>S.tx.some(x=>x.sample)||S.cfg?.loan?.sample?'<p class="sample">Sample data is loaded so you can try things out. Remove it in Settings when you’re ready to use your own.</p>':'';
 
 function monthNav(){return `<div class="mnav"><button class="sm alt" data-act="mon" data-n="-1" aria-label="Previous month">‹</button><b>${monName(month)}</b><button class="sm alt" data-act="mon" data-n="1" aria-label="Next month" ${month>=mon(today())?'disabled':''}>›</button></div>`}
+function planSchedule(){
+  const L=cfg().loan||{};if(!L.rate||!L.payment)return null;
+  const start=L.planStart||'2027-01',ex=L.planExtras||{},lab=L.planLabels||{};let b=+(L.planBalance||L.start||L.balance)||0;const rows=[];let m=start;
+  for(let k=0;k<120&&b>0.5;k++){const i=Math.round(b*L.rate/1200),reg=Math.min(+L.payment,b+i),x=+ex[m]||0,pr=Math.min(b,reg-i+x),end=Math.max(0,b-pr);
+    rows.push({m,start:b,int:i,reg,extra:x,end,label:lab[m]||''});b=end;m=addM(m,1)}
+  return {start,rows,done:b<=0.5?rows[rows.length-1].m:null,int:rows.reduce((a,r)=>a+r.int,0)};
+}
+function planStatus(){
+  const P=planSchedule(),L=cfg().loan||{};if(!P)return null;const cur=mon(today());
+  const log=[...S.loanlog].sort((a,b)=>b.date.localeCompare(a.date))[0],bal=+(log?.balance??L.balance)||0,asOf=log?mon(log.date):cur;
+  const row=P.rows.find(r=>r.m===asOf),planBal=asOf<P.start?(+(L.planBalance||L.start)||0):row?row.end:0;
+  return {P,bal,planBal,diff:planBal-bal,asOf,before:cur<P.start};
+}
 function vBudget(){
-  const s=monthSummary(month),t=today(),cur=month===mon(t);
+  const s=monthSummary(month),t=today(),cur=month===mon(t),L=cfg().loan||{};
   const dim=new Date(pd(month+'-01').getFullYear(),pd(month+'-01').getMonth()+1,0).getDate();
   const pace=cur?pd(t).getDate()/dim:1;
   const exp=S.income.reduce((a,i)=>a+(+i.amount||0),0);
@@ -384,37 +398,32 @@ function vBudget(){
   const spendLim=sum(spendC,c=>+c.limit||0),billLim=sum(billC,c=>+c.limit||0),fundLim=sum(fundC,c=>+c.limit||0);
   const fStart=cfg().fundStart||'2027-01',mi=x=>{const[a,b]=x.split('-');return +a*12+ +b};
   const fundBal=c=>{const l=+c.limit||0;if(month<fStart)return l-(s.by[c.id]||0);let sp=0;for(let k=mi(fStart);k<=mi(month);k++){const y=Math.floor((k-1)/12),mm=k-y*12;sp+=monthSummary(y+'-'+pad(mm)).by[c.id]||0}return l*(mi(month)-mi(fStart)+1)-sp};
-  const L=cfg().loan||{},cush=exp?exp-totalLim-(+L.payment||0):0;
   const spentSpend=sum(spendC,c=>s.by[c.id]||0)+(s.by['']||0),spentBills=sum(billC,c=>s.by[c.id]||0),spentFund=sum(fundC,c=>s.by[c.id]||0);
-  const leftNow=spendLim-spentSpend,toHeloc=Math.max(0,cush)+Math.max(0,leftNow);
-  const none=!inMonth(month).length;
-  const row=c=>{const sp=s.by[c.id]||0,l=+c.limit||0,pc=l?sp/l:(sp>0?1:0),over=l&&sp>=l+0.5;
-    return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${over?'bad':''}">${usd(sp,0)}${l?' of '+usd(l,0):''}${l?(over?` · over by ${usd(sp-l,0)}`:` · ${usd(Math.max(0,l-sp),0)} left`):''}</span></div>
-    <div class="bar"><i class="${over?'over':''}" style="width:${Math.min(100,pc*100)}%"></i>${cur&&l?`<s style="left:calc(${pace*100}% - 1px)" title="Where you'd be at an even pace"></s>`:''}</div></div>`};
-  const frow=c=>{const l=+c.limit||0,sp=s.by[c.id]||0,b=fundBal(c);return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${b<0?'bad':''}">${usd(l,0)} saved this month${sp?` · ${usd(sp,0)} spent`:''} · <b>${b<0?usd(-b,0)+' short':usd(b,0)+' in the fund'}</b></span></div></div>`};
-  const rows=`<h3 style="margin-top:4px">Spend now · ${usd(spendLim,0)} a month</h3>${spendC.map(row).join('')}${fundC.length?`<h3 style="margin-top:24px">Saving funds · ${usd(fundLim,0)} a month</h3><p class="mut">Not for everyday spending. These build up for trips, gifts and surprises, and roll over${month<fStart?` starting ${monName(fStart)}`:''}.</p>${fundC.map(frow).join('')}`:''}${billC.length?`<h3 style="margin-top:24px">Set bills · ${usd(billLim,0)} a month</h3>${billC.map(row).join('')}`:''}`;
-  const unc=s.by['']?`<div class="cat"><div class="l"><b>Uncategorized</b><span>${usd(s.by[''],0)}</span></div></div>`:'';
-  const inc=S.income.map(i=>{const k=comp(i.match);const got=inMonth(month).filter(x=>x.type==='income'&&(!k||comp(x.desc).includes(k))).reduce((a,x)=>a+x.amt,0);
-    return `<tr><td>${esc(i.name)}</td><td>${usd(+i.amount||0,0)}</td><td class="${got+0.5>=(+i.amount||0)?'ok':month<mon(today())?'bad':''}">${usd(got,0)}</td></tr>`}).join('');
-  const cards=S.accounts.filter(a=>a.kind==='card').map(a=>{const ch=inMonth(month).filter(x=>x.acct===a.id&&(x.type==='expense'||x.type==='refund')).reduce((q,x)=>q-x.amt,0);const n=dueIn(+a.due);
-    return `<tr><td>${esc(a.name)}</td><td>${usd(ch,0)}</td><td>${a.due?(n===0?'Due today':'Due in '+n+' days'):'Set due day'}</td><td>${esc(ownerName(a.owner))}</td></tr>`}).join('');
-  const intr=s.by.interest||0;
-  return `<div class="mnav" style="justify-content:space-between"><h2 style="margin:0">${spendLim?(leftNow>=0?usd(leftNow,0)+' left to spend':usd(-leftNow,0)+' over budget'):(s.left>=0?usd(s.left,0)+' left over':usd(-s.left,0)+' over')} in ${monName(month).split(' ')[0]}</h2>${monthNav()}</div>
-  <div class="stats">
-    <div class="stat"><b>${usd(s.income,0)}</b><span>Income received${exp?` of ${usd(exp,0)} expected`:''}</span></div>
-    <div class="stat"><b>${usd(spentSpend,0)}</b><span>Spent of ${usd(spendLim,0)} spend-now money</span></div>
-    ${fundLim?`<div class="stat"><b>${usd(fundLim,0)}</b><span>Saved into funds this month${spentFund?` (${usd(spentFund,0)} used)`:''}</span></div>`:''}
-    <div class="stat hl"><b>${usd(toHeloc,0)}</b><span>Extra to the HELOC if the month ended today${cush>0?` (${usd(cush,0)} cushion + what’s left to spend)`:''}</span></div>
-    ${billLim?`<div class="stat"><b>${usd(spentBills,0)}</b><span>Set bills paid of ${usd(billLim,0)}</span></div>`:''}
-    <div class="stat"><b>${usd(s.loan,0)}</b><span>HELOC payments made${L.payment?` (regular ${usd(+L.payment,0)})`:''}</span></div>
-    <div class="stat hl"><b>${usd(s.skips,0)}</b><span>Not spent (skipped purchases)</span></div>
+  const leftNow=spendLim-spentSpend,cush=exp?Math.max(0,exp-totalLim-(+L.payment||0)):0;
+  const P=planSchedule(),prow=P?.rows.find(r=>r.m===month),planX=prow?.extra||0;
+  const past=month<mon(t),helocTotal=(+L.payment||0)+planX+cush+(past?Math.max(0,leftNow):0);
+  const bar=(sp,l)=>{const pc=l?sp/l:(sp>0?1:0),over=l&&sp>=l+0.5;return `<div class="bar"><i class="${over?'over':''}" style="width:${Math.min(100,Math.max(0,pc*100))}%"></i>${cur&&l?`<s style="left:calc(${pace*100}% - 1px)" title="Where you'd be at an even pace"></s>`:''}</div>`};
+  const row=c=>{const sp=s.by[c.id]||0,l=+c.limit||0,over=l&&sp>=l+0.5;
+    return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${over?'bad':''}">${usd(sp,0)}${l?' of '+usd(l,0):''}${l?(over?` · over by ${usd(sp-l,0)}`:` · ${usd(Math.max(0,l-sp),0)} left`):''}</span></div>${bar(sp,l)}</div>`};
+  const frow=c=>{const l=+c.limit||0,sp=s.by[c.id]||0,b=fundBal(c);return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${b<0?'bad':''}">+${usd(l,0)} saved${sp?` · ${usd(sp,0)} used`:''} · <b>${b<0?usd(-b,0)+' short':usd(b,0)+' in the fund'}</b></span></div></div>`};
+  const incRows=S.income.map(i=>{const k=comp(i.match);const got=inMonth(month).filter(x=>x.type==='income'&&(!k||comp(x.desc).includes(k))).reduce((a,x)=>a+x.amt,0);return {name:i.name,exp:+i.amount||0,got}});
+  const matched=incRows.reduce((a,r)=>a+r.got,0),other=s.income-matched;
+  const intr=s.by.interest||0,none=!inMonth(month).length,mn=monName(month).split(' ')[0];
+  const outTotal=s.spent,outBudget=totalLim;
+  const box=(h,big,sub,body,cls='')=>`<div class="card ${cls}"><h3>${h}</h3><p class="big">${big}</p><p class="mut">${sub}</p>${body||''}</div>`;
+  return `<div class="mnav" style="justify-content:space-between"><h2 style="margin:0">${mn} at a glance</h2>${monthNav()}</div>
+  ${none?`<p class="mut"><b>Nothing entered for ${mn} yet.</b> Add charges and paychecks on the <a href="#activity">Transactions</a> tab.</p>`:''}
+  ${intr>0?`<p class="bad"><b>You paid ${usd(intr)} in card interest or fees this month.</b></p>`:''}
+  <div class="grid">
+  ${box('Money in',usd(s.income,0),exp?`received of ${usd(exp,0)} expected from paychecks`:'received',`<table>${incRows.map(r=>`<tr><td>${esc(r.name)}</td><td class="n">${usd(r.got,0)} of ${usd(r.exp,0)}</td></tr>`).join('')}${other>0.5?`<tr><td>Other money in</td><td class="n">${usd(other,0)}</td></tr>`:''}</table><p class="mut">Bonuses that go straight to the HELOC aren’t counted here.</p>`)}
+  ${box('Money out',usd(outTotal,0),`spent of ${usd(outBudget,0)} total budget (spending + savings + bills)`,`<table><tr><td>Spending</td><td class="n">${usd(spentSpend,0)} of ${usd(spendLim,0)}</td></tr><tr><td>Savings funds used</td><td class="n">${usd(spentFund,0)} of ${usd(fundLim,0)}</td></tr><tr><td>Set bills</td><td class="n">${usd(spentBills,0)} of ${usd(billLim,0)}</td></tr>${L.payment?`<tr><td>HELOC payments</td><td class="n">${usd(s.loan,0)} paid</td></tr>`:''}</table>`)}
+  ${box('Spending budget',leftNow>=0?usd(leftNow,0)+' left':usd(-leftNow,0)+' over',`${usd(spentSpend,0)} spent of ${usd(spendLim,0)} for ${mn}`,bar(spentSpend,spendLim),'hl')}
+  ${box('Savings budget',usd(fundLim,0)+' saved',`set aside in ${mn} for trips, gifts and surprises${spentFund?` · ${usd(spentFund,0)} used`:''}`,fundC.map(frow).join(''))}
+  ${box('To the HELOC',usd(helocTotal,0),`should go to the HELOC for ${mn}`,`<table>${L.payment?`<tr><td>Regular payment</td><td class="n">${usd(+L.payment,0)}</td></tr>`:''}${planX?`<tr><td>Planned extra${prow?.label?` (${esc(prow.label)})`:''}</td><td class="n">${usd(planX,0)}</td></tr>`:''}${cush?`<tr><td>Monthly cushion</td><td class="n">${usd(cush,0)}</td></tr>`:''}${past?`<tr><td>Spending money left over</td><td class="n">${usd(Math.max(0,leftNow),0)}</td></tr>`:`<tr><td class="mut">Plus spending money left at month’s end (now ${usd(Math.max(0,leftNow),0)})</td><td></td></tr>`}<tr><td><b>Paid so far</b></td><td class="n"><b>${usd(s.loan,0)}</b></td></tr></table><p class="mut">Savings funds stay put: they don’t go to the HELOC.</p>`)}
+  ${(()=>{const ps=planStatus();if(!ps)return '';const done=ps.P.done;return box('Payoff plan',done?'Paid off '+monName(done):'Not paid off in 10 years',ps.before?`if you stick to the plan starting ${monName(ps.P.start)}`:(Math.abs(ps.diff)<500?'right on plan':ps.diff>0?`${usd(ps.diff,0)} ahead of plan`:`${usd(-ps.diff,0)} behind plan`),`<p><a href="#payoff">See the month-by-month plan</a></p>`)})()}
   </div>
-  ${intr>0?`<p class="bad"><b>You paid ${usd(intr)} in card interest or fees this month.</b> If a card carries a balance, pay it off before extra loan payments: card rates are usually far higher.</p>`:''}
-  ${none?`<p class="mut"><b>Nothing uploaded for ${monName(month).split(' ')[0]} yet,</b> so these numbers start full. Upload your card and bank files on the <a href="#activity">Transactions</a> tab.</p>`:''}
-  <div class="grid"><div class="card"><p class="mut">${cur?'The yellow mark shows where you’d be if you spent evenly through the month.':''}</p>${rows}${unc}<p class="mut" style="margin-top:10px">Change limits in <a href="#settings">Settings</a>.</p></div>
-  <div><div class="card"><h3>Income check</h3>${S.income.length?`<table><tr><th>Source</th><th>Expected</th><th>Received</th></tr>${inc}</table>`:'<p class="mut">Add expected income in Settings.</p>'}
-    <p class="mut" style="margin-top:8px">Only transactions marked Income count. Transfers between your own accounts and card payments are left out of income and spending.</p></div>
-  <div class="card" style="margin-top:16px"><h3>Credit cards</h3>${cards?`<div class="scroll"><table><tr><th>Card</th><th>Charged</th><th>Payment</th><th>Whose</th></tr>${cards}</table></div>`:'<p class="mut">Add your cards in Settings.</p>'}</div></div></div>${sampleNote()}`;
+  <div class="grid"><div class="card"><h3>Spending · ${usd(spendLim,0)}</h3><p class="mut">${cur?'The yellow mark shows where you’d be if you spent evenly.':''}</p>${spendC.map(row).join('')}${s.by['']?`<div class="cat"><div class="l"><b>Uncategorized</b><span>${usd(s.by[''],0)}</span></div></div>`:''}</div>
+  <div class="card"><h3>Set bills · ${usd(billLim,0)}</h3>${billC.map(row).join('')}<p class="mut" style="margin-top:10px">Change amounts or kinds in <a href="#settings">Settings</a>.</p></div></div>${sampleNote()}`;
 }
 
 function txRow(t){
@@ -472,7 +481,13 @@ function vPayoff(){
   const sug=Math.max(0,Math.round((last.left>0?last.left:0)+thisM.skips));
   const log=[...S.loanlog].sort((a,b)=>a.date.localeCompare(b.date)).slice(-12),mx=Math.max(...log.map(l=>+l.balance||0),1);
   const rw=[...S.rewards].sort((a,b)=>(+a.cost||0)-(+b.cost||0));
-  return `<h2>${usd(L.balance,0)} left on the home equity loan</h2>
+  const ps=planStatus();let planHtml='';
+  if(ps){const yrs={};for(const r of ps.P.rows){const y=r.m.slice(0,4);yrs[y]=yrs[y]||{x:0,i:0,end:0};yrs[y].x+=r.extra;yrs[y].i+=r.int;yrs[y].end=r.end}
+    planHtml=`<div class="card" style="margin-bottom:16px"><h3>The plan: ${ps.P.done?'paid off '+monName(ps.P.done):'not paid off yet'}</h3>
+    <p>${ps.before?`Starts ${monName(ps.P.start)} at ${usd(ps.P.rows[0].start,0)}.`:Math.abs(ps.diff)<500?'You’re right on plan.':ps.diff>0?`<b class="ok">${usd(ps.diff,0)} ahead of plan.</b>`:`<b class="bad">${usd(-ps.diff,0)} behind plan.</b>`} Regular payment ${usd(+L.payment,0)} a month, plus bonuses and 5th paychecks. About ${usd(ps.P.int,0)} of interest in total.</p>
+    <div class="scroll"><table><tr><th>Year</th><th class="n">Extra payments</th><th class="n">Interest</th><th class="n">Balance at year end</th></tr>${Object.entries(yrs).map(([y,v])=>`<tr><td>${y}</td><td class="n">${usd(v.x,0)}</td><td class="n">${usd(v.i,0)}</td><td class="n">${usd(v.end,0)}</td></tr>`).join('')}</table></div>
+    <details><summary style="cursor:pointer;color:#2563eb;text-decoration:underline">▸ Month by month</summary><div class="scroll"><table><tr><th>Month</th><th class="n">Interest</th><th class="n">Extra</th><th class="n">Balance after</th><th>What the extra is</th></tr>${ps.P.rows.map(r=>`<tr${r.m===mon(today())?' style="font-weight:700"':''}><td>${monName(r.m)}</td><td class="n">${usd(r.int,0)}</td><td class="n">${r.extra?usd(r.extra,0):''}</td><td class="n">${usd(r.end,0)}</td><td>${esc(r.label)}</td></tr>`).join('')}</table></div></details></div>`}
+  return `${planHtml}<h2>${usd(L.balance,0)} left on the home equity loan</h2>
   <div class="bar" style="height:16px"><i style="width:${pc*100}%"></i></div><p class="mut">${L.start?`${usd(paid,0)} paid down since you started at ${usd(L.start,0)} (${Math.round(pc*100)}%)`:''} · ${L.rate}% ${L.kind==='variable'?'variable rate: update it in Settings when it changes':'fixed rate'} · ${usd(L.payment,0)}/month</p>
   <div class="grid"><div class="card"><h3>What if we paid extra?</h3>
     <label for="extra">Extra each month, on average: <b id="xv"></b></label>${L.plan?`<p class="mut">Our plan: about ${usd(L.plan*12,0)} a year from bonuses and 5th paychecks, about ${usd(L.plan,0)} a month on average.</p>`:''}<input type="range" id="extra" min="0" max="30000" step="250" value="${esc(dirty.extra??(L.plan||0))}">
