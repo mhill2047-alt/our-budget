@@ -367,10 +367,10 @@ const sampleNote=()=>S.tx.some(x=>x.sample)||S.cfg?.loan?.sample?'<p class="samp
 function monthNav(){return `<div class="mnav"><button class="sm alt" data-act="mon" data-n="-1" aria-label="Previous month">‹</button><b>${monName(month)}</b><button class="sm alt" data-act="mon" data-n="1" aria-label="Next month" ${month>=mon(today())?'disabled':''}>›</button></div>`}
 function planSchedule(){
   const L=cfg().loan||{};if(!L.rate||!L.payment)return null;
-  const start=L.planStart||'2027-01',ex=L.planExtras||{},lab=L.planLabels||{};let b=+(L.planBalance||L.start||L.balance)||0;const rows=[];let m=start;
-  for(let k=0;k<120&&b>0.5;k++){const i=Math.round(b*L.rate/1200),reg=Math.min(+L.payment,b+i),x=+ex[m]||0,pr=Math.min(b,reg-i+x),end=Math.max(0,b-pr);
+  const start=L.planStart||'2027-01',hasEx=L.planExtras&&Object.keys(L.planExtras).length,ex=hasEx?L.planExtras:{},lab=L.planLabels||{},avg=hasEx?0:(+L.plan||0);let b=+(L.planBalance||L.start||L.balance)||0;const rows=[];let m=start;
+  for(let k=0;k<120&&b>0.5;k++){const i=Math.round(b*L.rate/1200),reg=Math.min(+L.payment,b+i),x=(+ex[m]||0)+avg,pr=Math.min(b,reg-i+x),end=Math.max(0,b-pr);
     rows.push({m,start:b,int:i,reg,extra:x,end,label:lab[m]||''});b=end;m=addM(m,1)}
-  return {start,rows,done:b<=0.5?rows[rows.length-1].m:null,int:rows.reduce((a,r)=>a+r.int,0)};
+  return {start,avg,rows,done:b<=0.5?rows[rows.length-1].m:null,int:rows.reduce((a,r)=>a+r.int,0)};
 }
 function planStatus(){
   const P=planSchedule(),L=cfg().loan||{};if(!P)return null;const cur=mon(today());
@@ -475,7 +475,7 @@ function vPayoff(){
   const ps=planStatus();let planHtml='';
   if(ps){const yrs={};for(const r of ps.P.rows){const y=r.m.slice(0,4);yrs[y]=yrs[y]||{x:0,i:0,end:0};yrs[y].x+=r.extra;yrs[y].i+=r.int;yrs[y].end=r.end}
     planHtml=`<div class="card" style="margin-bottom:16px"><h3>The plan: ${ps.P.done?'paid off '+monName(ps.P.done):'not paid off yet'}</h3>
-    <p>${ps.before?`Starts ${monName(ps.P.start)} at ${usd(ps.P.rows[0].start,0)}.`:Math.abs(ps.diff)<500?'You’re right on plan.':ps.diff>0?`<b class="ok">${usd(ps.diff,0)} ahead of plan.</b>`:`<b class="bad">${usd(-ps.diff,0)} behind plan.</b>`} Regular payment ${usd(+L.payment,0)} a month, plus bonuses and 5th paychecks. About ${usd(ps.P.int,0)} of interest in total.</p>
+    <p>${ps.before?`Starts ${monName(ps.P.start)} at ${usd(ps.P.rows[0].start,0)}.`:Math.abs(ps.diff)<500?'You’re right on plan.':ps.diff>0?`<b class="ok">${usd(ps.diff,0)} ahead of plan.</b>`:`<b class="bad">${usd(-ps.diff,0)} behind plan.</b>`} Regular payment ${usd(+L.payment,0)} a month, plus ${ps.P.avg?`about ${usd(ps.P.avg,0)} a month in extra payments on average (your bonus schedule isn’t loaded yet)`:'bonuses and 5th paychecks'}. About ${usd(ps.P.int,0)} of interest in total.</p>
     <div class="scroll"><table><tr><th>Year</th><th class="n">Extra payments</th><th class="n">Interest</th><th class="n">Balance at year end</th></tr>${Object.entries(yrs).map(([y,v])=>`<tr><td>${y}</td><td class="n">${usd(v.x,0)}</td><td class="n">${usd(v.i,0)}</td><td class="n">${usd(v.end,0)}</td></tr>`).join('')}</table></div>
     <details><summary style="cursor:pointer;color:#2563eb;text-decoration:underline">▸ Month by month</summary><div class="scroll"><table><tr><th>Month</th><th class="n">Interest</th><th class="n">Extra</th><th class="n">Balance after</th><th>What the extra is</th></tr>${ps.P.rows.map(r=>`<tr${r.m===mon(today())?' style="font-weight:700"':''}><td>${monName(r.m)}</td><td class="n">${usd(r.int,0)}</td><td class="n">${r.extra?usd(r.extra,0):''}</td><td class="n">${usd(r.end,0)}</td><td>${esc(r.label)}</td></tr>`).join('')}</table></div></details></div>`}
   return `${planHtml}<h2>${usd(L.balance,0)} left on the home equity loan</h2>
