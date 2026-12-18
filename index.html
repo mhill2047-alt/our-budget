@@ -173,6 +173,7 @@ function render(){
 }
 
 /* ---------- helpers on data ---------- */
+const isBill=c=>c.group?c.group==='bills':(+c.order>=15&&+c.order<=24);
 const catName=id=>id==='income'?'Income':S.cats.find(c=>c.id===id)?.name||'Uncategorized';
 const sortedCats=()=>[...S.cats].sort((a,b)=>(a.order??99)-(b.order??99)||String(a.name).localeCompare(b.name));
 const catOpts=sel=>'<option value="">Choose a category</option>'+sortedCats().map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('');
@@ -372,24 +373,32 @@ function vBudget(){
   const pace=cur?pd(t).getDate()/dim:1;
   const exp=S.income.reduce((a,i)=>a+(+i.amount||0),0);
   const totalLim=S.cats.reduce((a,c)=>a+(+c.limit||0),0);
-  const rows=sortedCats().map(c=>{const sp=s.by[c.id]||0,l=+c.limit||0,pc=l?sp/l:(sp>0?1:0),over=l&&sp>l;
+  const spendC=sortedCats().filter(c=>!isBill(c)),billC=sortedCats().filter(isBill);
+  const sum=(cs,f)=>cs.reduce((a,c)=>a+f(c),0);
+  const spendLim=sum(spendC,c=>+c.limit||0),billLim=sum(billC,c=>+c.limit||0);
+  const spentSpend=sum(spendC,c=>s.by[c.id]||0)+(s.by['']||0),spentBills=sum(billC,c=>s.by[c.id]||0);
+  const none=!inMonth(month).length;
+  const row=c=>{const sp=s.by[c.id]||0,l=+c.limit||0,pc=l?sp/l:(sp>0?1:0),over=l&&sp>l;
     return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${over?'bad':''}">${usd(sp,0)}${l?' of '+usd(l,0):''}${l?(over?` · over by ${usd(sp-l,0)}`:` · ${usd(l-sp,0)} left`):''}</span></div>
-    <div class="bar"><i class="${over?'over':''}" style="width:${Math.min(100,pc*100)}%"></i>${cur&&l?`<s style="left:calc(${pace*100}% - 1px)" title="Where you'd be at an even pace"></s>`:''}</div></div>`}).join('');
+    <div class="bar"><i class="${over?'over':''}" style="width:${Math.min(100,pc*100)}%"></i>${cur&&l?`<s style="left:calc(${pace*100}% - 1px)" title="Where you'd be at an even pace"></s>`:''}</div></div>`};
+  const rows=`<h3 style="margin-top:4px">Everyday spending · ${usd(spendLim,0)} a month</h3>${spendC.map(row).join('')}${billC.length?`<h3 style="margin-top:24px">Set bills · ${usd(billLim,0)} a month</h3>${billC.map(row).join('')}`:''}`;
   const unc=s.by['']?`<div class="cat"><div class="l"><b>Uncategorized</b><span>${usd(s.by[''],0)}</span></div></div>`:'';
   const inc=S.income.map(i=>{const k=comp(i.match);const got=inMonth(month).filter(x=>x.type==='income'&&(!k||comp(x.desc).includes(k))).reduce((a,x)=>a+x.amt,0);
     return `<tr><td>${esc(i.name)}</td><td>${usd(+i.amount||0,0)}</td><td class="${got+0.5>=(+i.amount||0)?'ok':month<mon(today())?'bad':''}">${usd(got,0)}</td></tr>`}).join('');
   const cards=S.accounts.filter(a=>a.kind==='card').map(a=>{const ch=inMonth(month).filter(x=>x.acct===a.id&&(x.type==='expense'||x.type==='refund')).reduce((q,x)=>q-x.amt,0);const n=dueIn(+a.due);
     return `<tr><td>${esc(a.name)}</td><td>${usd(ch,0)}</td><td>${a.due?(n===0?'Due today':'Due in '+n+' days'):'Set due day'}</td><td>${esc(ownerName(a.owner))}</td></tr>`}).join('');
   const intr=s.by.interest||0;
-  return `<div class="mnav" style="justify-content:space-between"><h2 style="margin:0">${totalLim?(totalLim-s.spent>=0?usd(totalLim-s.spent,0)+' left to spend':usd(s.spent-totalLim,0)+' over budget'):(s.left>=0?usd(s.left,0)+' left over':usd(-s.left,0)+' over')} in ${monName(month).split(' ')[0]}</h2>${monthNav()}</div>
+  return `<div class="mnav" style="justify-content:space-between"><h2 style="margin:0">${spendLim?(spendLim-spentSpend>=0?usd(spendLim-spentSpend,0)+' left to spend':usd(spentSpend-spendLim,0)+' over budget'):(s.left>=0?usd(s.left,0)+' left over':usd(-s.left,0)+' over')} in ${monName(month).split(' ')[0]}</h2>${monthNav()}</div>
   <div class="stats">
     <div class="stat"><b>${usd(s.income,0)}</b><span>Income received${exp?` of ${usd(exp,0)} expected`:''}</span></div>
-    <div class="stat"><b>${usd(s.spent,0)}</b><span>Spent${totalLim?` of ${usd(totalLim,0)} budgeted`:''}</span></div>
+    <div class="stat"><b>${usd(spentSpend,0)}</b><span>Everyday spending${spendLim?` of ${usd(spendLim,0)}`:''}</span></div>
+    ${billLim?`<div class="stat"><b>${usd(spentBills,0)}</b><span>Set bills paid of ${usd(billLim,0)}</span></div>`:''}
     <div class="stat"><b>${usd(s.loan,0)}</b><span>Home equity payments</span></div>
     <div class="stat hl"><b>${usd(s.skips,0)}</b><span>Not spent (skipped purchases)</span></div>
   </div>
   ${intr>0?`<p class="bad"><b>You paid ${usd(intr)} in card interest or fees this month.</b> If a card carries a balance, pay it off before extra loan payments: card rates are usually far higher.</p>`:''}
-  <div class="grid"><div class="card"><h3>Categories</h3><p class="mut">${cur?'The yellow mark shows where you’d be if you spent evenly through the month.':''}</p>${rows}${unc}<p class="mut" style="margin-top:10px">Change limits in <a href="#settings">Settings</a>.</p></div>
+  ${none?`<p class="mut"><b>Nothing uploaded for ${monName(month).split(' ')[0]} yet,</b> so these numbers start full. Upload your card and bank files on the <a href="#activity">Transactions</a> tab.</p>`:''}
+  <div class="grid"><div class="card"><p class="mut">${cur?'The yellow mark shows where you’d be if you spent evenly through the month.':''}</p>${rows}${unc}<p class="mut" style="margin-top:10px">Change limits in <a href="#settings">Settings</a>.</p></div>
   <div><div class="card"><h3>Income check</h3>${S.income.length?`<table><tr><th>Source</th><th>Expected</th><th>Received</th></tr>${inc}</table>`:'<p class="mut">Add expected income in Settings.</p>'}
     <p class="mut" style="margin-top:8px">Only transactions marked Income count. Transfers between your own accounts and card payments are left out of income and spending.</p></div>
   <div class="card" style="margin-top:16px"><h3>Credit cards</h3>${cards?`<div class="scroll"><table><tr><th>Card</th><th>Charged</th><th>Payment</th><th>Whose</th></tr>${cards}</table></div>`:'<p class="mut">Add your cards in Settings.</p>'}</div></div></div>${sampleNote()}`;
@@ -499,8 +508,8 @@ function vSettings(){
     <p class="mut">Use a nickname only. Never enter account or card numbers.</p></div>
   <div class="grid">
   <div class="card"><h3>Budget categories (monthly)</h3>
-    ${sortedCats().map(k=>`<form data-form="cat" data-id="${esc(k.id)}" class="row"><div><label for="cn_${esc(k.id)}">Name</label><input id="cn_${esc(k.id)}" value="${esc(k.name)}"></div><div><label for="cl_${esc(k.id)}">Limit</label><input id="cl_${esc(k.id)}" inputmode="decimal" value="${esc(k.limit??'')}"></div><button class="sm">Save</button>${del('cats',k.id)}</form>`).join('')}
-    <form data-form="cat" class="row"><div><label for="cn_new">New category</label><input id="cn_new" required placeholder="Pets"></div><div><label for="cl_new">Limit</label><input id="cl_new" inputmode="decimal" placeholder="100"></div><button class="sm">Add</button></form></div>
+    ${sortedCats().map(k=>`<form data-form="cat" data-id="${esc(k.id)}" class="row"><div><label for="cn_${esc(k.id)}">Name</label><input id="cn_${esc(k.id)}" value="${esc(k.name)}"></div><div><label for="cl_${esc(k.id)}">Limit</label><input id="cl_${esc(k.id)}" inputmode="decimal" value="${esc(k.limit??'')}"></div><label class="chk"><input type="checkbox" id="cb_${esc(k.id)}"${isBill(k)?' checked':''}> Set bill</label><button class="sm">Save</button>${del('cats',k.id)}</form>`).join('')}
+    <form data-form="cat" class="row"><div><label for="cn_new">New category</label><input id="cn_new" required placeholder="Pets"></div><div><label for="cl_new">Limit</label><input id="cl_new" inputmode="decimal" placeholder="100"></div><label class="chk"><input type="checkbox" id="cb_new"> Set bill</label><button class="sm">Add</button></form></div>
   <div><div class="card"><h3>Expected income (monthly)</h3>
     ${S.income.map(i=>`<form data-form="inc" data-id="${esc(i.id)}" class="row"><div><label for="in_${esc(i.id)}">Source</label><input id="in_${esc(i.id)}" value="${esc(i.name)}"></div><div><label for="ia_${esc(i.id)}">Amount</label><input id="ia_${esc(i.id)}" inputmode="decimal" value="${esc(i.amount)}"></div><div><label for="im_${esc(i.id)}">Shows on statement as</label><input id="im_${esc(i.id)}" value="${esc(i.match||'')}"></div><button class="sm">Save</button>${del('income',i.id)}</form>`).join('')}
     <form data-form="inc" class="row"><div><label for="in_new">Source</label><input id="in_new" required placeholder="Paychecks"></div><div><label for="ia_new">Amount</label><input id="ia_new" inputmode="decimal"></div><div><label for="im_new">Shows on statement as</label><input id="im_new" placeholder="ACME PAYROLL"></div><button class="sm">Add</button></form>
@@ -624,7 +633,7 @@ document.addEventListener('submit',async e=>{
   else if(k==='acct'){const s=id||'new',name=v('an_'+s).trim();if(!name)return;
     const d={name,kind:v('ak_'+s),owner:v('ao_'+s),due:Math.min(31,Math.max(0,parseInt(v('ad_'+s))||0))};
     done=id?await upd('accounts/'+id,d):await put('accounts/'+uid('a_'),d);if(done)toast('Account saved.')}
-  else if(k==='cat'){const s=id||'new',name=v('cn_'+s).trim();if(!name)return;const d={name,limit:num(v('cl_'+s))};
+  else if(k==='cat'){const s=id||'new',name=v('cn_'+s).trim();if(!name)return;const d={name,limit:num(v('cl_'+s)),group:$('#cb_'+s)?.checked?'bills':'spend'};
     if(id)done=await upd('cats/'+id,d);else{const cid=comp(name).slice(0,40)||uid('c');done=await put('cats/'+cid,{...d,order:99})}if(done)toast('Category saved.')}
   else if(k==='inc'){const s=id||'new',d={name:v('in_'+s).trim(),amount:num(v('ia_'+s)),match:v('im_'+s).trim()};if(!d.name)return;
     done=id?await upd('income/'+id,d):await put('income/'+uid('i'),d);
