@@ -207,14 +207,16 @@ function bestRule(desc,extra){const k=comp(desc);let b=null;for(const r of extra
 function issuerCat(c){if(!c)return '';c=String(c).toLowerCase();
   const m=[[/grocer|supermarket/,'groceries'],[/restaurant|dining|food|drink/,'dining'],[/gas|fuel|automotive/,'gas'],[/utilit|bills|phone|internet/,'utilities'],[/health|medical|pharm/,'health'],[/entertain/,'entertainment'],[/home|household/,'household'],[/shop|merchandise|retail/,'shopping'],[/gift|donat|charit/,'gifts'],[/fee|interest/,'interest']];
   for(const[r,id]of m)if(r.test(c)&&S.cats.some(x=>x.id===id))return id;return ''}
+const exactCat=c=>{c=String(c||'').trim().toLowerCase();return c?(S.cats.find(x=>x.id===c||String(x.name||'').toLowerCase()===c)?.id||''):''};
 function classify(t,acct,extra){
-  const r=bestRule(t.desc,extra),inflow=t.amt>0;let type,cat='',online=ONLINE.test(t.desc);
-  if(r){type=r.type||'expense';cat=r.cat||'';if(typeof r.online==='boolean')online=r.online;if(type==='expense'&&inflow)type='refund'}
+  const r=bestRule(t.desc,extra),inflow=t.amt>0,ex=exactCat(t.icat);let type,cat='',online=ONLINE.test(t.desc);
+  if(ex&&!extra){type=inflow?'refund':'expense';cat=ex}
+  else if(r){type=r.type||'expense';cat=r.cat||'';if(typeof r.online==='boolean')online=r.online;if(type==='expense'&&inflow)type='refund'}
   else{type=inflow?(acct?.kind==='card'?'refund':'review'):'expense';cat=issuerCat(t.icat)}
   if(type==='income')cat='income';
   if(type!=='expense'&&type!=='refund'){if(type!=='income')cat='';online=false}
   if(type==='refund')online=false;
-  return {type,cat,online,review:type==='review'||((type==='expense'||type==='refund')&&!cat),rule:r?.key||''};
+  return {type,cat,online,review:type==='review'||((type==='expense'||type==='refund')&&!cat),rule:ex&&!extra?'':(r?.key||'')};
 }
 function pairUp(all){
   const ch={},used=new Set(),MOV=['transfer','ccpay'];
@@ -378,7 +380,7 @@ function vBudget(){
   const spendLim=sum(spendC,c=>+c.limit||0),billLim=sum(billC,c=>+c.limit||0);
   const spentSpend=sum(spendC,c=>s.by[c.id]||0)+(s.by['']||0),spentBills=sum(billC,c=>s.by[c.id]||0);
   const none=!inMonth(month).length;
-  const row=c=>{const sp=s.by[c.id]||0,l=+c.limit||0,pc=l?sp/l:(sp>0?1:0),over=l&&sp>l;
+  const row=c=>{const sp=s.by[c.id]||0,l=+c.limit||0,pc=l?sp/l:(sp>0?1:0),over=l&&sp>=l+0.5;
     return `<div class="cat"><div class="l"><b>${esc(c.name)}</b><span class="${over?'bad':''}">${usd(sp,0)}${l?' of '+usd(l,0):''}${l?(over?` · over by ${usd(sp-l,0)}`:` · ${usd(l-sp,0)} left`):''}</span></div>
     <div class="bar"><i class="${over?'over':''}" style="width:${Math.min(100,pc*100)}%"></i>${cur&&l?`<s style="left:calc(${pace*100}% - 1px)" title="Where you'd be at an even pace"></s>`:''}</div></div>`};
   const rows=`<h3 style="margin-top:4px">Everyday spending · ${usd(spendLim,0)} a month</h3>${spendC.map(row).join('')}${billC.length?`<h3 style="margin-top:24px">Set bills · ${usd(billLim,0)} a month</h3>${billC.map(row).join('')}`:''}`;
