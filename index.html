@@ -273,13 +273,13 @@ function analyze(text){
     out.push({date,desc:cleanDesc(r[si])||'(no description)',raw:Math.round(raw*100)/100,icat:ci>=0?String(r[ci]||'').trim():''});
   }
   if(!out.length)return {err:'No transactions were found in this file.'};
-  const pos=out.filter(x=>x.raw>0).length;
+  const pos=out.filter(x=>x.raw>0&&bestRule(x.desc)?.type!=='income').length;
   return {rows:out,single:ai>=0,guessFlip:ai>=0&&pos>out.length-pos};
 }
 function signed(){
   if(!imp?.rows)return [];
   const flip=imp.single&&imp.flip,cnt={};
-  return imp.rows.map(x=>{const amt=flip?-x.raw:x.raw,k=[imp.acct,x.date,amt.toFixed(2),comp(x.desc)].join('|');cnt[k]=(cnt[k]||0)+1;return {...x,amt,id:'u'+hash(k+'|'+cnt[k])}});
+  return imp.rows.map(x=>{const inc=bestRule(x.desc)?.type==='income',amt=flip&&!(inc&&x.raw>0)?-x.raw:x.raw,k=[imp.acct,x.date,amt.toFixed(2),comp(x.desc)].join('|');cnt[k]=(cnt[k]||0)+1;return {...x,amt,id:'u'+hash(k+'|'+cnt[k])}});
 }
 
 /* ---------- check-ins, streaks, points ---------- */
