@@ -355,15 +355,6 @@ function vToday(){
   </div>
   <p class="mut">${esc(person(other))}: ${oc?(good(oc)?'clean day today':'bought something online today'):'not checked in yet'} · streak ${st[other].cur}</p>
   <div class="grid">
-    <div class="card"><h3>Add spending</h3>
-      <form data-form="quick"><div class="row"><div><label for="qa">Amount</label><input id="qa" inputmode="decimal" placeholder="0.00" required></div><div><label for="qc">Category</label><select id="qc" required>${catOpts('')}</select></div></div>
-      <div class="row"><div><label for="qn">What was it? (optional)</label><input id="qn" placeholder="Coffee"></div></div>
-      <div class="row"><label class="chk"><input type="checkbox" id="qo"> Bought online</label><button>Add</button></div></form>
-      <p class="mut">When you upload the card file later, this is matched to the real charge so it isn’t counted twice.</p></div>
-    <div class="card"><h3>Skipped a purchase?</h3>
-      <form data-form="skip"><div class="row"><div><label for="sw">What you didn’t buy</label><input id="sw" placeholder="Shoes on sale" required></div><div><label for="sa">Amount</label><input id="sa" inputmode="decimal" placeholder="0.00" required></div></div>
-      <div class="row"><button>Log it (+5 points)</button></div></form>
-      <p class="mut">Not spent this month: <b>${usd(monthSummary(mon(t)).skips)}</b></p></div>
     <div class="card"><h3>Worth knowing</h3>${ns.length?`<ul class="nudges">${ns.map(n=>`<li>${n}</li>`).join('')}</ul>`:'<p class="mut">All caught up.</p>'}</div>
     <div class="card"><h3>This week</h3><p>Spent since ${fmtD(ws)}: <b>${usd(wk)}</b></p>
       <form data-form="goal"><label for="gt">Goal for the week</label><div class="row"><input id="gt" placeholder="No takeout Monday to Thursday" value="${esc(goal?.text||'')}"><button>Save goal</button></div></form>
