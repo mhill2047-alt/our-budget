@@ -26,14 +26,14 @@ function screenEmail(msg){
   show(`<h2>Sign in</h2><p class="mut">We’ll email you a sign-in link. Only the two of you can sign in.</p>
   <form id="g-f"><label for="g-e">Your email</label><input id="g-e" type="email" autocomplete="username webauthn" required value="${esc(LS.get('ob-email')||'')}">
   <button>Email me a sign-in link</button></form>${msg?`<p class="err">${esc(msg)}</p>`:''}
-  ${LS.get('ob-pk')?'<button class="alt" id="g-back">Use Face ID instead</button>':''}`);
+  ${pkOK?'<button class="alt" id="g-back">Unlock with Face ID</button>':''}`);
   gate.querySelector('#g-f').onsubmit=async e=>{e.preventDefault();
     const em=gate.querySelector('#g-e').value.trim().toLowerCase();if(!em)return;
     const b=gate.querySelector('#g-f button');b.disabled=true;b.textContent='Sending…';
     const {error}=await client.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});
     if(error){const m=/signup|not allowed|not found/i.test(error.message)?'That email isn’t set up for Our Budget.':/rate|seconds/i.test(error.message)?'Please wait a minute before asking for another code.':'Couldn’t send the code. Check your internet connection and try again.';return screenEmail(m)}
     LS.set('ob-email',em);screenCode(em)};
-  const bk=gate.querySelector('#g-back');if(bk)bk.onclick=()=>screenLock();
+  const bk=gate.querySelector('#g-back');if(bk)bk.onclick=()=>{screenLock();unlockPasskey()};
 }
 function screenCode(em,msg){
   show(`<h2>Check your email</h2><p class="mut">We sent a sign-in link to <b>${esc(em)}</b>. Tap <b>Sign in</b> in that email on this phone. It can take a minute to arrive; check Spam too.</p>
@@ -59,7 +59,7 @@ function screenOfferPasskey(){
 /* ---------- auth ---------- */
 async function unlockPasskey(){
   const b=gate.querySelector('#g-pk');if(b){b.disabled=true;b.textContent='Waiting for Face ID…'}
-  try{const {error}=await client.auth.signInWithPasskey();if(error)throw error;afterSignIn(false)}
+  try{const {error}=await client.auth.signInWithPasskey();if(error)throw error;LS.set('ob-pk','1');afterSignIn(false)}
   catch(e){screenLock(/abort|cancel|NotAllowed/i.test(String(e?.name||'')+String(e?.message||''))?'Face ID was cancelled. Try again, or get an email sign-in link.':'Face ID didn’t work on this phone. Get an email sign-in link instead.')}
 }
 async function addPasskey(){
@@ -142,7 +142,9 @@ window.Cloud={
   addPasskey:async()=>{const ok=await addPasskey();status(ok?'Face ID is on for this phone.':'Face ID wasn’t turned on.');return ok},
   signOut
 };
+let pkOK=false;
 async function start(){
+  pkOK=await canPasskey();
   if(!C.url||!C.anonKey||!window.supabase){show('<h2>Almost ready</h2><p>The app isn’t connected to its database yet. Add the project URL and key to config.js.</p>');return}
   client=window.supabase.createClient(C.url,C.anonKey,{auth:{storage:window.sessionStorage,storageKey:'ob-auth',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,flowType:'implicit'}});
   const fromLink=/access_token=|error_description=/.test(location.hash);
@@ -150,7 +152,7 @@ async function start(){
   if(fromLink){const err=new URLSearchParams(location.hash.slice(1)).get('error_description');history.replaceState(null,'',location.pathname);
     if(!session)return screenEmail(err&&/expired|invalid/i.test(err)?'That sign-in link has expired. Ask for a new one.':'That sign-in link didn’t work. Ask for a new one.')}
   if(session)return afterSignIn(fromLink);
-  LS.get('ob-pk')?screenLock():screenEmail();
+  (LS.get('ob-pk')||pkOK)?screenLock():screenEmail();
 }
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 start();
