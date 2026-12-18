@@ -440,7 +440,8 @@ function vActivity(){
   return `<h2>Transactions</h2>
   <div class="grid"><div class="card"><h3>Upload a bank or card file</h3>
     ${S.accounts.length?`<div class="row"><div><label for="ua">Account</label><select id="ua">${acctOpts}</select></div></div>
-    <div class="row"><div><label for="uf">CSV file</label><input type="file" id="uf" accept=".csv,text/csv"></div></div>${prev}`:'<p>First add your accounts and cards in <a href="#settings">Settings</a>.</p>'}
+    <div class="row"><div><label for="uf">CSV file</label><input type="file" id="uf" accept=".csv,text/csv"></div></div>
+    ${imp?.rows?'':`<details><summary>Or paste the rows instead</summary><label for="upt" class="mut">Paste text that starts with Date,Description,Amount</label><textarea id="upt" rows="6" style="width:100%;font:13px ui-monospace,monospace"></textarea><div class="row"><button class="sm" data-act="pasteimp">Use pasted rows</button></div></details>`}${prev}`:'<p>First add your accounts and cards in <a href="#settings">Settings</a>.</p>'}
     <p class="mut">Download “transactions” or “activity” as CSV from your bank’s website, for any date range. Overlapping dates are fine: duplicates are skipped. Only the date, description, amount and category are kept. Long numbers in descriptions are removed.</p></div>
   <div class="card"><h3>Needs review (${rv.length})</h3>${rv.length?rv.slice(0,25).map(txRow).join(''):'<p class="mut">Nothing to review.</p>'}
     ${rv.length?'<p class="mut">Money coming in that doesn’t match a rule asks “Is this income?” Pick Income, Transfer, or Refund as its type.</p>':''}</div></div>
@@ -562,6 +563,8 @@ document.addEventListener('click',async e=>{
   else if(a==='delete'){const k=b.dataset.col;if(confirmKey!==k+id){confirmKey=k+id;render();return}confirmKey='';del(k+'/'+id)}
   else if(a==='flip'){imp.flip=b.checked;render()}
   else if(a==='cancelimp'){imp=null;render()}
+  else if(a==='pasteimp'){const txt=($('#upt')?.value||'').trim();if(!txt){toast('Paste the rows first.');return}
+    const acct=$('#ua').value,ac=S.accounts.find(x=>x.id===acct);const r=analyze(txt);imp={...r,acct,name:ac?.name||'Account'};imp.flip=flipFor(ac);render()}
   else if(a==='import')doImport(b);
   else if(a==='redeem'){const r=S.rewards.find(x=>x.id===id);if(r&&await run(()=>db.collection('redeem').add({date:today(),name:r.name,cost:+r.cost||0,by:me||''})))toast('Enjoy: '+r.name)}
   else if(a==='resort'){b.disabled=true;b.textContent='Re-sorting…';const n=await applyRuleEverywhere(null);toast(n?`Updated ${n} transactions.`:'Everything already matches your rules.');render()}
